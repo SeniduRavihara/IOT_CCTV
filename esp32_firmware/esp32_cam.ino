@@ -88,13 +88,17 @@ static esp_err_t stream_handler(httpd_req_t *req){
     if(res != ESP_OK) return res;
 
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-    httpd_resp_set_hdr(req, "X-Framerate", "60");  // Tell browser to expect high FPS
+    httpd_resp_set_hdr(req, "X-Framerate", "60");
     is_streaming = true;
 
-    while(stream_enabled){  // Exit loop if streaming disabled
-        // Pause streaming if servo control is active
+    // Set low quality for streaming
+    sensor_t * s = esp_camera_sensor_get();
+    s->set_framesize(s, FRAMESIZE_CIF); // 400x296 - Fast
+    s->set_quality(s, 12);             // Lower quality for speed
+
+    while(stream_enabled){
         if(control_active){
-            delay(10);  // Wait for control to finish
+            delay(10);
             continue;
         }
         
@@ -128,10 +132,14 @@ static esp_err_t stream_handler(httpd_req_t *req){
             break;
         }
         
-        // Small delay to prevent camera lock and allow other requests
-        delay(10);  // Minimal delay, high FPS
+        delay(10);
     }
     is_streaming = false;
+
+    // Restore high quality settings after streaming
+    s->set_framesize(s, FRAMESIZE_UXGA);
+    s->set_quality(s, 10);
+    
     return res;
 }
 

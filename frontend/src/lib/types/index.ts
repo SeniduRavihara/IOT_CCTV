@@ -68,3 +68,18 @@ export interface AlertFilters {
   dateFrom?: Date;
   dateTo?: Date;
 }
+
+export interface Robot {
+  id: string;
+  name: string;
+  ipAddress: string;
+  type: "camera-mount" | "car" | "both";
+  status: "online" | "offline";
+  lastSeen: Timestamp | Date;
+  capabilities: {
+    hasServos: boolean;
+    hasMotors: boolean;
+    hasCamera?: boolean;
+  };
+  createdAt: Timestamp | Date;
+}

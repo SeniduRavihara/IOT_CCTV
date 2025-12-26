@@ -1,8 +1,9 @@
 "use client";
 
 import { Card } from "@/components/ui/Card";
-import { Bell, Shield, UserCheck, Lightbulb } from "lucide-react";
+import { Bell, Lightbulb, Shield, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ENV } from "../../../../../env";
 
 export default function SettingsPage() {
   const [alertKnown, setAlertKnown] = useState(false);
@@ -17,7 +18,9 @@ export default function SettingsPage() {
       setLoading(true);
       try {
         // Fetch alertKnown state
-        const alertKnownResponse = await fetch("http://localhost:5001/settings/alert-known");
+        const alertKnownResponse = await fetch(
+          `${ENV.BACKEND_URL}/settings/alert-known`
+        );
         if (alertKnownResponse.ok) {
           const data = await alertKnownResponse.json();
           setAlertKnown(data.enabled);
@@ -26,7 +29,9 @@ export default function SettingsPage() {
         }
 
         // Fetch flashlight state
-        const flashlightResponse = await fetch("http://localhost:5001/settings/flashlight");
+        const flashlightResponse = await fetch(
+          `${ENV.BACKEND_URL}/settings/flashlight`
+        );
         if (flashlightResponse.ok) {
           const data = await flashlightResponse.json();
           setFlashlight(data.enabled);
@@ -47,7 +52,7 @@ export default function SettingsPage() {
     setLoading(true);
     try {
       const newState = !alertKnown;
-      const response = await fetch("http://localhost:5001/settings/alert-known", {
+      const response = await fetch(`${ENV.BACKEND_URL}/settings/alert-known`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -70,7 +75,7 @@ export default function SettingsPage() {
   const toggleFlashlight = async () => {
     try {
       const newState = !flashlight;
-      const response = await fetch("http://localhost:5001/control", {
+      const response = await fetch(`${ENV.BACKEND_URL}/control`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -112,9 +117,12 @@ export default function SettingsPage() {
               <div className="flex items-start gap-3">
                 <UserCheck className="h-5 w-5 text-slate-400 mt-1" />
                 <div>
-                  <h3 className="font-medium text-white">Known Person Alerts</h3>
+                  <h3 className="font-medium text-white">
+                    Known Person Alerts
+                  </h3>
                   <p className="text-sm text-slate-400">
-                    Receive notifications when registered family members are detected.
+                    Receive notifications when registered family members are
+                    detected.
                   </p>
                 </div>
               </div>
@@ -152,7 +160,9 @@ export default function SettingsPage() {
             <div className="p-2 bg-yellow-500/20 rounded-lg">
               <Lightbulb className="h-6 w-6 text-yellow-400" />
             </div>
-            <h2 className="text-xl font-semibold text-white">Camera Controls</h2>
+            <h2 className="text-xl font-semibold text-white">
+              Camera Controls
+            </h2>
           </div>
 
           <div className="space-y-6">

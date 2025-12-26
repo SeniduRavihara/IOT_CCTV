@@ -5,9 +5,20 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { db } from "@/lib/firebase/config";
 import { formatDistanceToNow, startOfDay } from "date-fns";
-import { collection, getDocs, limit, onSnapshot, orderBy, query, Timestamp, where, writeBatch } from "firebase/firestore";
+import {
+  collection,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  Timestamp,
+  where,
+  writeBatch,
+} from "firebase/firestore";
 import { AlertTriangle, Camera, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ENV } from "../../../../env";
 
 export default function DashboardPage() {
   const [recentAlerts, setRecentAlerts] = useState<any[]>([]);
@@ -64,69 +75,96 @@ export default function DashboardPage() {
 
     // 2. Fetch Backend Stats (Known Persons & Active Cameras)
     const fetchBackendStats = async () => {
-        try {
-            const res = await fetch('http://127.0.0.1:5001/stats');
-            if (res.ok) {
-                const data = await res.json();
-                setStats(prev => prev.map(stat => {
-                    if (stat.name === "Known Persons") {
-                        return { ...stat, value: data.known_persons.toString(), change: "Registered" };
-                    }
-                    if (stat.name === "Active Cameras") {
-                        return { ...stat, value: data.active_cameras.toString(), change: "Online" };
-                    }
-                    return stat;
-                }));
-            }
-        } catch (err) {
-            console.error("Failed to fetch backend stats", err);
+      try {
+        const res = await fetch(`${ENV.BACKEND_URL}/stats`);
+        if (res.ok) {
+          const data = await res.json();
+          setStats((prev) =>
+            prev.map((stat) => {
+              if (stat.name === "Known Persons") {
+                return {
+                  ...stat,
+                  value: data.known_persons.toString(),
+                  change: "Registered",
+                };
+              }
+              if (stat.name === "Active Cameras") {
+                return {
+                  ...stat,
+                  value: data.active_cameras.toString(),
+                  change: "Online",
+                };
+              }
+              return stat;
+            })
+          );
         }
+      } catch (err) {
+        console.error("Failed to fetch backend stats", err);
+      }
     };
 
     // 3. Fetch Firestore Stats (Alerts Today & Unknowns)
     const fetchFirestoreStats = async () => {
-        const today = startOfDay(new Date());
-        
-        // Query: Alerts after today 00:00
-        const alertsTodayQuery = query(
-            collection(db, "alerts"),
-            where("timestamp", ">=", Timestamp.fromDate(today))
+      const today = startOfDay(new Date());
+
+      // Query: Alerts after today 00:00
+      const alertsTodayQuery = query(
+        collection(db, "alerts"),
+        where("timestamp", ">=", Timestamp.fromDate(today))
+      );
+
+      const unsubscribeStats = onSnapshot(alertsTodayQuery, (snapshot) => {
+        const totalToday = snapshot.size;
+        const unknownsToday = snapshot.docs.filter(
+          (doc) => doc.data().status === "unknown"
+        ).length;
+
+        setStats((prev) =>
+          prev.map((stat) => {
+            if (stat.name === "Total Alerts Today") {
+              return {
+                ...stat,
+                value: totalToday.toString(),
+                change: "Since midnight",
+              };
+            }
+            if (stat.name === "Unknown Persons") {
+              return {
+                ...stat,
+                value: unknownsToday.toString(),
+                change: "Requires attention",
+              };
+            }
+            return stat;
+          })
         );
+      });
 
-        const unsubscribeStats = onSnapshot(alertsTodayQuery, (snapshot) => {
-            const totalToday = snapshot.size;
-            const unknownsToday = snapshot.docs.filter(doc => doc.data().status === "unknown").length;
-
-            setStats(prev => prev.map(stat => {
-                if (stat.name === "Total Alerts Today") {
-                    return { ...stat, value: totalToday.toString(), change: "Since midnight" };
-                }
-                if (stat.name === "Unknown Persons") {
-                    return { ...stat, value: unknownsToday.toString(), change: "Requires attention" };
-                }
-                return stat;
-            }));
-        });
-        
-        return unsubscribeStats;
+      return unsubscribeStats;
     };
 
     fetchBackendStats();
     const statsUnsub = fetchFirestoreStats();
 
     return () => {
-        unsubscribe();
-        statsUnsub.then(unsub => unsub && unsub());
+      unsubscribe();
+      statsUnsub.then((unsub) => unsub && unsub());
     };
   }, []);
 
   const handleClearAlerts = async () => {
-    if (!confirm("Are you sure you want to delete ALL alerts? This cannot be undone.")) return;
-    
+    if (
+      !confirm(
+        "Are you sure you want to delete ALL alerts? This cannot be undone."
+      )
+    )
+      return;
+
     try {
       const q = query(collection(db, "alerts"));
       const snapshot = await getDocs(q);
-      
+
       const batch = writeBatch(db);
       snapshot.docs.forEach((doc) => {
         batch.delete(doc.ref);
@@ -142,29 +180,45 @@ export default function DashboardPage() {
     try {
       const q = query(collection(db, "alerts"), orderBy("timestamp", "desc"));
       const snapshot = await getDocs(q);
-      
+
       const csvRows = [
-        ["ID", "Timestamp", "Person Name", "Status", "Confidence", "Camera Name"]
+        [
+          "ID",
+          "Timestamp",
+          "Person Name",
+          "Status",
+          "Confidence",
+          "Camera Name",
+        ],
       ];
 
-      snapshot.docs.forEach(doc => {
+      snapshot.docs.forEach((doc) => {
         const data = doc.data();
-        const date = data.timestamp ? data.timestamp.toDate().toLocaleString() : "N/A";
+        const date = data.timestamp
+          ? data.timestamp.toDate().toLocaleString()
+          : "N/A";
         csvRows.push([
           doc.id,
           `"${date}"`,
           `"${data.personName || "Unknown"}"`,
           data.status,
-          data.details?.confidence ? `${data.details.confidence.toFixed(2)}%` : "N/A",
-          `"${data.cameraName || "N/A"}"`
+          data.details?.confidence
+            ? `${data.details.confidence.toFixed(2)}%`
+            : "N/A",
+          `"${data.cameraName || "N/A"}"`,
         ]);
       });
 
-      const csvContent = "data:text/csv;charset=utf-8," + csvRows.map(e => e.join(",")).join("\n");
+      const csvContent =
+        "data:text/csv;charset=utf-8," +
+        csvRows.map((e) => e.join(",")).join("\n");
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement("a");
       link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `alerts_export_${new Date().toISOString().split('T')[0]}.csv`);
+      link.setAttribute(
+        "download",
+        `alerts_export_${new Date().toISOString().split("T")[0]}.csv`
+      );
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -210,9 +264,9 @@ export default function DashboardPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Recent Alerts</CardTitle>
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             onClick={handleClearAlerts}
             disabled={recentAlerts.length === 0}
             className="text-red-400 hover:text-red-300 hover:bg-red-900/20 border-red-900/50 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -225,38 +279,48 @@ export default function DashboardPage() {
           {/* ... */}
           <div className="space-y-4">
             {recentAlerts.length === 0 ? (
-                <p className="text-gray-400 text-center py-4">No recent alerts</p>
+              <p className="text-gray-400 text-center py-4">No recent alerts</p>
             ) : (
-                recentAlerts.map((alert) => (
-                  <div
-                    key={alert.id}
-                    className="flex items-center justify-between p-4 bg-gray-700/50 rounded-lg hover:bg-gray-700 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="h-12 w-12 rounded-lg bg-gray-600 flex items-center justify-center">
-                        <AlertTriangle className="h-6 w-6 text-gray-400" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-100">
-                            {alert.details?.name || "Unknown Person"}
-                        </p>
-                        <p className="text-sm text-gray-400">
-                          {alert.cameraName || "Camera"} • {alert.timestamp ? formatDistanceToNow(alert.timestamp.toDate(), { addSuffix: true }) : 'Just now'}
-                        </p>
-                      </div>
+              recentAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className="flex items-center justify-between p-4 bg-gray-700/50 rounded-lg hover:bg-gray-700 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="h-12 w-12 rounded-lg bg-gray-600 flex items-center justify-center">
+                      <AlertTriangle className="h-6 w-6 text-gray-400" />
                     </div>
-                    <Badge
-                      variant={alert.details?.name && alert.details.name !== "Unknown" ? "success" : "danger"}
-                    >
-                      {alert.details?.name && alert.details.name !== "Unknown" ? "Known" : "Unknown"}
-                    </Badge>
+                    <div>
+                      <p className="font-medium text-gray-100">
+                        {alert.details?.name || "Unknown Person"}
+                      </p>
+                      <p className="text-sm text-gray-400">
+                        {alert.cameraName || "Camera"} •{" "}
+                        {alert.timestamp
+                          ? formatDistanceToNow(alert.timestamp.toDate(), {
+                              addSuffix: true,
+                            })
+                          : "Just now"}
+                      </p>
+                    </div>
                   </div>
-                ))
+                  <Badge
+                    variant={
+                      alert.details?.name && alert.details.name !== "Unknown"
+                        ? "success"
+                        : "danger"
+                    }
+                  >
+                    {alert.details?.name && alert.details.name !== "Unknown"
+                      ? "Known"
+                      : "Unknown"}
+                  </Badge>
+                </div>
+              ))
             )}
           </div>
         </CardContent>
       </Card>
-
 
       {/* System Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -295,7 +359,7 @@ export default function DashboardPage() {
               <button className="p-4 bg-blue-600 hover:bg-blue-700 rounded-lg text-white font-medium transition-colors">
                 Add Person
               </button>
-              <button 
+              <button
                 onClick={handleClearAlerts}
                 className="p-4 bg-red-900/20 border border-red-900/50 hover:bg-red-900/40 rounded-lg text-red-400 font-medium transition-colors flex flex-col items-center justify-center gap-2"
               >
@@ -305,7 +369,7 @@ export default function DashboardPage() {
               <button className="p-4 bg-gray-700 hover:bg-gray-600 rounded-lg text-white font-medium transition-colors">
                 Add Camera
               </button>
-              <button 
+              <button
                 onClick={handleExport}
                 className="p-4 bg-gray-700 hover:bg-gray-600 rounded-lg text-white font-medium transition-colors"
               >

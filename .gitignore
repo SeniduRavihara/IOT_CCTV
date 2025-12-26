@@ -63,15 +63,28 @@ node_modules/
 .yarn-integrity
 
 # dotenv environment variables file
-# .env
 .env
+.env.local
+.env.*.local
+*.env
+
+# Keep example files
+!.env.example
+!.env.local.example
 
 # dataconnect generated files
 .dataconnect
 
+# Python
 venv/
 backend/faces_db/
 backend/serviceAccountKey.json
+backend/temp_images/
 __pycache__/
 *.pyc
 
+# Frontend
+frontend/.next/
+frontend/out/
+frontend/.env.local
+frontend/.env.*.local

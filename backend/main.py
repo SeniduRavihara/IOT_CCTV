@@ -81,6 +81,10 @@ servo_state = {
     "led": 0
 }
 
+# Global state for robot commands (for ESP32 polling)
+robot_command_queue = {}  # {robot_id: command_string}
+robot_command_lock = threading.Lock()
+
 # Global state for latest frame (for streaming)
 # ESP32 pushes frames via /detect endpoint, we serve them via /video_feed
 latest_frame = None
@@ -390,6 +394,68 @@ def control_robot():
         return jsonify({"status": "success", "state": servo_state})
     except Exception as e:
         print(f"Error updating servo state: {e}")
+        return jsonify({"error": str(e)}), 400
+
+
+# ==========================================
+# ROBOT CONTROL ENDPOINTS
+# ==========================================
+
+@app.route('/robot/commands', methods=['GET'])
+def get_robot_commands():
+    """ESP32 polls this endpoint to get pending commands"""
+    robot_id = request.args.get('robot_id', 'default')
+
+    with robot_command_lock:
+        command = robot_command_queue.get(robot_id, "none")
+        # Clear command after sending (one-time execution)
+        if robot_id in robot_command_queue:
+            del robot_command_queue[robot_id]
+
+    return command, 200, {'Content-Type': 'text/plain'}
+
+
+@app.route('/robot/command', methods=['POST'])
+def send_robot_command():
+    """Dashboard sends commands here, which ESP32 will pick up"""
+    try:
+        data = request.json
+        robot_id = data.get('robot_id', 'default')
+        command = data.get('command', '')
+
+        with robot_command_lock:
+            robot_command_queue[robot_id] = command
+
+        print(f"🎮 Robot command queued [{robot_id}]: {command}")
+        return jsonify({"status": "success", "robot_id": robot_id, "command": command})
+    except Exception as e:
+        print(f"Error queuing robot command: {e}")
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route('/robot/status', methods=['POST'])
+def update_robot_status():
+    """ESP32 can optionally report its status here"""
+    try:
+        data = request.json
+        robot_id = data.get('robot_id', 'default')
+        status = data.get('status', {})
+
+        # Update Firestore if available
+        if db:
+            try:
+                db.collection('robots').document(robot_id).set({
+                    'status': 'online',
+                    'lastSeen': firestore.SERVER_TIMESTAMP,
+                    'currentPosition': status,
+                    'ipAddress': request.remote_addr
+                }, merge=True)
+            except Exception as e:
+                print(f"Failed to update robot status in Firestore: {e}")
+
+        return jsonify({"status": "success"})
+    except Exception as e:
+        print(f"Error updating robot status: {e}")
         return jsonify({"error": str(e)}), 400
 
 
