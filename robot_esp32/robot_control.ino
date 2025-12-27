@@ -29,7 +29,13 @@ Servo servoTilt;  // Create servo object for tilt
 #define MOTOR_RIGHT_BWD 33
 
 // ==========================================
-// 4. HTTP SERVER
+// 4. LDR AND LED CONFIGURATION (Auto Light)
+// ==========================================
+#define LDR_PIN 14      // LDR module DO pin (digital output)
+#define LED_PIN 32       // LED pin (use built-in LED or external)
+
+// ==========================================
+// 5. HTTP SERVER
 // ==========================================
 WebServer server(80);
 
@@ -38,7 +44,35 @@ int currentPan = 90;
 int currentTilt = 90;
 
 // ==========================================
-// 5. SERVO CONTROL FUNCTIONS
+// 6. LDR AND LED CONTROL FUNCTION
+// ==========================================
+bool autoLEDMode = true;  // Auto mode by default
+
+void checkLightAndControlLED() {
+  if (!autoLEDMode) return;  // Skip auto control if manual mode
+  
+  int ldrValue = digitalRead(LDR_PIN);
+  
+  if (ldrValue == LOW) {  // Dark detected
+    digitalWrite(LED_PIN, HIGH);  // Turn LED ON
+  } else {  // Bright
+    digitalWrite(LED_PIN, LOW);   // Turn LED OFF
+  }
+}
+
+void setLEDManual(bool state) {
+  autoLEDMode = false;  // Switch to manual mode
+  digitalWrite(LED_PIN, state ? HIGH : LOW);
+  Serial.printf("💡 LED manually set to %s\n", state ? "ON" : "OFF");
+}
+
+void setLEDAuto() {
+  autoLEDMode = true;  // Switch back to auto mode
+  Serial.println("🤖 LED auto mode enabled");
+}
+
+// ==========================================
+// 7. SERVO CONTROL FUNCTIONS
 // ==========================================
 void setServoAngle(Servo &servo, int angle, const char* name) {
   if (angle < 0) angle = 0;
@@ -125,6 +159,16 @@ void executeCommand(String cmd) {
   else if (cmd == "stop") {
     stopMotors();
   }
+  // LED commands
+  else if (cmd == "led:on") {
+    setLEDManual(true);
+  }
+  else if (cmd == "led:off") {
+    setLEDManual(false);
+  }
+  else if (cmd == "led:auto") {
+    setLEDAuto();
+  }
   else if (cmd == "none" || cmd == "") {
     // No command, do nothing
   }
@@ -207,6 +251,12 @@ void setup() {
   setServoAngle(servoPan, 90, "Pan");
   setServoAngle(servoTilt, 90, "Tilt");
 
+  // Setup LDR and LED pins
+  pinMode(LDR_PIN, INPUT);   // LDR module DO pin
+  pinMode(LED_PIN, OUTPUT);  // LED pin
+  digitalWrite(LED_PIN, LOW); // Start with LED OFF
+  Serial.printf("✅ LDR (GPIO%d) and LED (GPIO%d) configured\n", LDR_PIN, LED_PIN);
+
   // Setup motor pins
   pinMode(MOTOR_LEFT_FWD, OUTPUT);
   pinMode(MOTOR_LEFT_BWD, OUTPUT);
@@ -245,5 +295,6 @@ void setup() {
 // ==========================================
 void loop() {
   server.handleClient();
+  checkLightAndControlLED();  // Automatically control LED based on light
   delay(10);
 }

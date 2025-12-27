@@ -118,6 +118,7 @@ export default function RobotPage() {
   );
   const [pan, setPan] = useState(90);
   const [tilt, setTilt] = useState(90);
+  const [ledMode, setLedMode] = useState<"auto" | "on" | "off">("auto");
   const [loading, setLoading] = useState(false);
 
   // Add robot form
@@ -298,9 +299,99 @@ export default function RobotPage() {
     sendCommand(command);
   };
 
+  const handleLEDControl = (mode: "auto" | "on" | "off") => {
+    setLedMode(mode);
+    if (mode === "auto") {
+      sendCommand("led:auto");
+    } else if (mode === "on") {
+      sendCommand("led:on");
+    } else {
+      sendCommand("led:off");
+    }
+  };
+
   const selectedRobot = robots.find((r) => r.id === selectedRobotId);
   const hasServos = selectedRobot?.capabilities.hasServos ?? false;
   const hasMotors = selectedRobot?.capabilities.hasMotors ?? false;
+
+  // Keyboard controls
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Prevent default for arrow keys and WASD
+      if (
+        [
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "w",
+          "a",
+          "s",
+          "d",
+        ].includes(e.key)
+      ) {
+        e.preventDefault();
+      }
+
+      // Motor controls (Arrow keys)
+      if (hasMotors) {
+        switch (e.key) {
+          case "ArrowUp":
+            handleMotorCommand("forward");
+            break;
+          case "ArrowDown":
+            handleMotorCommand("backward");
+            break;
+          case "ArrowLeft":
+            handleMotorCommand("left");
+            break;
+          case "ArrowRight":
+            handleMotorCommand("right");
+            break;
+        }
+      }
+
+      // Servo controls (WASD keys)
+      if (hasServos) {
+        switch (e.key.toLowerCase()) {
+          case "w":
+            handleServoMove("tilt", -1); // Up
+            break;
+          case "s":
+            handleServoMove("tilt", 1); // Down
+            break;
+          case "a":
+            handleServoMove("pan", 1); // Left
+            break;
+          case "d":
+            handleServoMove("pan", -1); // Right
+            break;
+          case " ":
+            e.preventDefault();
+            handleCenter(); // Spacebar to center
+            break;
+        }
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      // Stop motors when arrow keys are released
+      if (
+        hasMotors &&
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+      ) {
+        handleMotorCommand("stop");
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [hasMotors, hasServos, pan, tilt, selectedRobotId]);
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -318,6 +409,34 @@ export default function RobotPage() {
           Add Robot
         </Button>
       </div>
+
+      {/* Keyboard Controls Info */}
+      {selectedRobot && (
+        <Card className="p-4 bg-blue-500/10 border-blue-500/30">
+          <div className="flex items-start gap-3">
+            <div className="text-blue-400 mt-1">⌨️</div>
+            <div className="flex-1">
+              <h3 className="text-sm font-semibold text-blue-300 mb-2">
+                Keyboard Controls
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-slate-300">
+                {hasMotors && (
+                  <div>
+                    <span className="font-medium text-blue-300">Motors:</span>{" "}
+                    Arrow Keys (↑↓←→) to move, release to stop
+                  </div>
+                )}
+                {hasServos && (
+                  <div>
+                    <span className="font-medium text-blue-300">Camera:</span>{" "}
+                    WASD to pan/tilt, Space to center
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Add Robot Form */}
       {showAddForm && (
@@ -538,7 +657,7 @@ export default function RobotPage() {
                   </Button>
 
                   {/* Turn Left */}
-                  <Button
+                  {/* <Button
                     variant="secondary"
                     className="absolute left-0 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full p-0"
                     onMouseDown={() => handleMotorCommand("left")}
@@ -548,10 +667,10 @@ export default function RobotPage() {
                     onTouchEnd={() => handleMotorCommand("stop")}
                   >
                     <RotateCcw className="h-4 w-4" />
-                  </Button>
+                  </Button> */}
 
                   {/* Turn Right */}
-                  <Button
+                  {/* <Button
                     variant="secondary"
                     className="absolute right-0 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full p-0"
                     onMouseDown={() => handleMotorCommand("right")}
@@ -561,7 +680,7 @@ export default function RobotPage() {
                     onTouchEnd={() => handleMotorCommand("stop")}
                   >
                     <RotateCw className="h-4 w-4" />
-                  </Button>
+                  </Button> */}
 
                   {/* Stop */}
                   <Button
@@ -574,6 +693,34 @@ export default function RobotPage() {
                 </div>
               </div>
             )}
+
+            {/* LED Control */}
+            <div className="flex flex-col items-center gap-2">
+              <h3 className="text-sm font-semibold text-white">LED</h3>
+              <div className="flex gap-2">
+                <Button
+                  variant={ledMode === "on" ? "primary" : "secondary"}
+                  className="h-8 px-3 text-xs"
+                  onClick={() => handleLEDControl("on")}
+                >
+                  ON
+                </Button>
+                <Button
+                  variant={ledMode === "off" ? "primary" : "secondary"}
+                  className="h-8 px-3 text-xs"
+                  onClick={() => handleLEDControl("off")}
+                >
+                  OFF
+                </Button>
+                <Button
+                  variant={ledMode === "auto" ? "primary" : "secondary"}
+                  className="h-8 px-3 text-xs"
+                  onClick={() => handleLEDControl("auto")}
+                >
+                  AUTO
+                </Button>
+              </div>
+            </div>
           </LiveFeedViewer>
         )}
     </div>

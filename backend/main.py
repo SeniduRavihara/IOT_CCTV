@@ -63,27 +63,10 @@ FACES_DB_PATH = "faces_db"
 if not os.path.exists(FACES_DB_PATH):
     os.makedirs(FACES_DB_PATH)
 
-# ESP32 Camera Configuration
-ESP32_IP = os.getenv("ESP32_IP", "192.168.43.223")  # ESP32-CAM IP Address
-# Control request timeout in seconds
-ESP32_TIMEOUT = int(os.getenv("ESP32_TIMEOUT", "2"))
-
-# Global state for alert cooldowns
 # Global state for alert cooldowns
 last_alert_times = {}
 ALERT_COOLDOWN = 5  # Seconds before alerting for the same person again
 ALERT_KNOWN_PERSONS = False  # Default: Don't alert for known people
-
-# Global state for servo positions
-servo_state = {
-    "pan": 90,
-    "tilt": 90,
-    "led": 0
-}
-
-# Global state for robot commands (for ESP32 polling)
-robot_command_queue = {}  # {robot_id: command_string}
-robot_command_lock = threading.Lock()
 
 # Global state for latest frame (for streaming)
 # ESP32 pushes frames via /detect endpoint, we serve them via /video_feed
@@ -102,11 +85,6 @@ def toggle_alert_known():
 @app.route('/settings/alert-known', methods=['GET'])
 def get_alert_known():
     return jsonify({"enabled": ALERT_KNOWN_PERSONS})
-
-
-@app.route('/settings/flashlight', methods=['GET'])
-def get_flashlight():
-    return jsonify({"enabled": servo_state.get('led', 0) == 1})
 
 
 def upload_image_to_storage(img):
@@ -352,111 +330,7 @@ def detect_person():
     with lock:
         latest_frame = img.copy()
 
-    # Add servo commands to response
-    result["servo_cmd"] = servo_state
-
     return jsonify(result)
-
-
-@app.route('/control', methods=['POST'])
-def control_robot():
-    global servo_state
-    try:
-        data = request.json
-        if 'pan' in data:
-            servo_state['pan'] = max(0, min(180, int(data['pan'])))
-        if 'tilt' in data:
-            servo_state['tilt'] = max(0, min(180, int(data['tilt'])))
-        if 'led' in data:
-            servo_state['led'] = 1 if data['led'] else 0
-
-        # Send command to ESP32 directly
-        try:
-            import requests
-
-            # Build params dict for ESP32
-            esp32_params = {}
-            if 'pan' in data:
-                esp32_params['pan'] = servo_state['pan']
-            if 'tilt' in data:
-                esp32_params['tilt'] = servo_state['tilt']
-            if 'led' in data:
-                esp32_params['led'] = servo_state['led']
-
-            response = requests.get(
-                f"http://{ESP32_IP}/control", params=esp32_params, timeout=ESP32_TIMEOUT)
-            print(f"ESP32 Response: {response.status_code} - {response.text}")
-        except Exception as e:
-            print(f"Failed to forward command to ESP32: {e}")
-            return jsonify({"status": "error", "message": f"ESP32 communication failed: {str(e)}", "state": servo_state}), 500
-
-        print(f"Servo State Updated: {servo_state}")
-        return jsonify({"status": "success", "state": servo_state})
-    except Exception as e:
-        print(f"Error updating servo state: {e}")
-        return jsonify({"error": str(e)}), 400
-
-
-# ==========================================
-# ROBOT CONTROL ENDPOINTS
-# ==========================================
-
-@app.route('/robot/commands', methods=['GET'])
-def get_robot_commands():
-    """ESP32 polls this endpoint to get pending commands"""
-    robot_id = request.args.get('robot_id', 'default')
-
-    with robot_command_lock:
-        command = robot_command_queue.get(robot_id, "none")
-        # Clear command after sending (one-time execution)
-        if robot_id in robot_command_queue:
-            del robot_command_queue[robot_id]
-
-    return command, 200, {'Content-Type': 'text/plain'}
-
-
-@app.route('/robot/command', methods=['POST'])
-def send_robot_command():
-    """Dashboard sends commands here, which ESP32 will pick up"""
-    try:
-        data = request.json
-        robot_id = data.get('robot_id', 'default')
-        command = data.get('command', '')
-
-        with robot_command_lock:
-            robot_command_queue[robot_id] = command
-
-        print(f"🎮 Robot command queued [{robot_id}]: {command}")
-        return jsonify({"status": "success", "robot_id": robot_id, "command": command})
-    except Exception as e:
-        print(f"Error queuing robot command: {e}")
-        return jsonify({"error": str(e)}), 400
-
-
-@app.route('/robot/status', methods=['POST'])
-def update_robot_status():
-    """ESP32 can optionally report its status here"""
-    try:
-        data = request.json
-        robot_id = data.get('robot_id', 'default')
-        status = data.get('status', {})
-
-        # Update Firestore if available
-        if db:
-            try:
-                db.collection('robots').document(robot_id).set({
-                    'status': 'online',
-                    'lastSeen': firestore.SERVER_TIMESTAMP,
-                    'currentPosition': status,
-                    'ipAddress': request.remote_addr
-                }, merge=True)
-            except Exception as e:
-                print(f"Failed to update robot status in Firestore: {e}")
-
-        return jsonify({"status": "success"})
-    except Exception as e:
-        print(f"Error updating robot status: {e}")
-        return jsonify({"error": str(e)}), 400
 
 
 @app.route('/stats', methods=['GET'])
