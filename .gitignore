@@ -88,3 +88,5 @@ frontend/.next/
 frontend/out/
 frontend/.env.local
 frontend/.env.*.local
+
+/SAMPLE
